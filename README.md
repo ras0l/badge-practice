@@ -5,3 +5,4 @@ RASOL
 
 ## Practice workflow
 1. Create a branch for a focused change.
+2. Make and commit a small change.
