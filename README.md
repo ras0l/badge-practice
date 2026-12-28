@@ -35,5 +35,18 @@ when the base is already available locally.
 | Base unavailable | Fetch the remote or pass an existing local branch. |
 | Whitespace error | Fix the reported line and commit the correction. |
 
+## Find large files before pushing
+
+Run `sh scripts/check-pr.sh --max-mib 100` in a full clone to check the
+[GitHub file size limit](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github).
+Use a smaller whole number for a stricter project limit, for example
+`sh scripts/check-pr.sh --max-mib 10 upstream/main`.
+
+The optional scan checks Git blobs introduced since the base, including files deleted
+in later commits. It reports one representative path per oversized blob, its exact
+size in bytes and its object ID. Use `git log --oneline --find-object=ID` with that ID
+to locate the commits. Files exactly at the limit pass. Git LFS pointers are checked
+at their pointer size. This does not measure the total push size.
+
 The checker reads local Git history. It does not stage, commit or push files.
 See the [contribution guide](CONTRIBUTING.md) for the complete workflow.
