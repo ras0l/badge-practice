@@ -1,10 +1,33 @@
 #!/bin/sh
 # Run from the repository root with sh scripts/check-pr.sh [base]
 set -eu
-base=$(git rev-parse --verify --end-of-options "${1:-origin/main}^{commit}") || {
-    echo "Base unavailable. Fetch origin or pass a local branch." >&2
+usage() {
+    echo "Usage: sh scripts/check-pr.sh [base]"
+    echo "Defaults to the local origin/HEAD target, then origin/main."
+}
+
+case $# in
+    0)
+        # Use the cached symbolic ref without contacting the remote.
+        base_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) ||
+            base_ref=refs/remotes/origin/main
+        ;;
+    1)
+        case "$1" in
+            -h|--help) usage; exit 0 ;;
+            ''|-*) usage >&2; exit 2 ;;
+            *) base_ref=$1 ;;
+        esac
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
+
+base_name=${base_ref#refs/remotes/}
+base=$(git rev-parse --verify --quiet --end-of-options "${base_ref}^{commit}") || {
+    echo "Base unavailable ($base_name). Fetch the branch or pass a local ref." >&2
     exit 2
 }
+printf 'Base: %s\n' "$base_name"
 fork=$(git merge-base "$base" HEAD) || {
     echo "No shared history. Check the base and clone depth." >&2
     exit 2

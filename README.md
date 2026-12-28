@@ -19,12 +19,18 @@ The tests create a temporary Git repository and print **All checks passed.** on 
 ## Check a branch
 
 From the root of this clone, create a topic branch and commit your change.
-Run `sh scripts/check-pr.sh` to compare it with the last fetched `origin/main`.
-Use `sh scripts/check-pr.sh main` to compare with a local branch instead.
+Run `sh scripts/check-pr.sh` to compare it with the locally recorded default branch of `origin`.
+The first line names the base. If `origin/HEAD` is absent, the checker tries `origin/main`.
+A stale target produces an error so you can choose the right branch.
+
+To use the checker in a different project, run it from that project's working tree.
+For example, if the two clones are side by side, run `sh ../badge-practice/scripts/check-pr.sh`.
+Pass a base such as `main` or `upstream/develop` to override the default. No fetch is needed
+when the base is already available locally.
 
 | Result | What to do |
 | --- | --- |
-| Commit list and file summary | Inspect the content with `git diff origin/main...HEAD`. |
+| Commit list and file summary | Replace BASE with the displayed branch in `git diff BASE...HEAD`. |
 | No committed changes | Check the branch and run `git status` to find uncommitted work. |
 | Base unavailable | Fetch the remote or pass an existing local branch. |
 | Whitespace error | Fix the reported line and commit the correction. |
