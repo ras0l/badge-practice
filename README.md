@@ -24,6 +24,7 @@ use `sh tests/check-pr.sh`.
 | What do you want to check? | Command |
 | --- | --- |
 | The next commit | `sh scripts/check-pr.sh --staged` |
+| Short report for a phone | `sh scripts/check-pr.sh --summary` |
 | The current branch | `sh scripts/check-pr.sh` |
 | Conflicts with main | `sh scripts/check-pr.sh --merge origin/main` |
 | Files over 100 MiB | `sh scripts/check-pr.sh --max-mib 100` |
@@ -57,6 +58,23 @@ when the base is already available locally.
 | Ambiguous name | Use a full ref such as `refs/heads/main` or `refs/tags/main`. |
 | Multiple merge bases | Inspect `git merge-base --all BASE HEAD`. Choose a specific commit if you want to review changes from that point. |
 | Whitespace error | Fix the reported line and commit the correction. |
+
+## Short reports for small screens
+
+Use `sh scripts/check-pr.sh --summary main` to see how far the current branch
+has diverged and how much the pull request changes. In this example, you made
+two commits while someone else pushed one to main.
+
+```text
+Base: main
+Ahead 2, behind 1
+ 1 file changed, 2 insertions(+)
+```
+
+**Ahead** counts commits unique to your branch. **Behind** counts commits unique
+to the base. The file totals cover your changes since the common ancestor.
+Combine `--summary` with `--staged` for just the staged totals. Errors still
+include details so you can find the affected files.
 
 ## Preview merge conflicts
 
