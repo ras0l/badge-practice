@@ -1,10 +1,22 @@
 #!/bin/sh
-# Run from the repository root with sh scripts/check-pr.sh [base]
+# Run from the repository root with sh scripts/check-pr.sh [--max-mib N] [base]
 set -eu
 usage() {
-    echo "Usage: sh scripts/check-pr.sh [base]"
+    echo "Usage: sh scripts/check-pr.sh [--max-mib N] [base]"
     echo "Defaults to the local origin/HEAD target, then origin/main."
+    echo "Use --max-mib 100 to flag large files in any new commit."
 }
+
+limit=
+if [ "${1-}" = --max-mib ]; then
+    limit=${2-}
+    case "$limit" in
+        ''|0*|*[!0-9]*|??????????*)
+            echo "Expected a positive whole number of MiB (1 to 999999999)." >&2
+            exit 2 ;;
+    esac
+    shift 2
+fi
 
 case $# in
     0)
@@ -39,6 +51,33 @@ status=$(git status --porcelain --untracked-files=normal) || {
 if [ -n "$status" ]; then
     echo "Note: uncommitted files are excluded from the pull request." >&2
 fi
+
+# Inspect the range before the final diff. A later deletion can hide a large
+# blob from the diff while leaving it in the commits that would be pushed.
+if [ -n "$limit" ]; then
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    export GIT_NO_LAZY_FETCH=1
+    git rev-list --objects "$base..HEAD" >"$scratch/objects"
+    git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
+        <"$scratch/objects" >"$scratch/sizes"
+    awk -v limit="$limit" '
+        $1 !~ /^(commit|tree|tag|blob)$/ {
+            print "Incomplete object data. Check that the clone has full history."
+            failed = 2
+            exit
+        }
+        $1 == "blob" && $2 > limit * 1048576 {
+            size = $2
+            oid = $3
+            sub(/^blob [0-9]+ [0-9a-f]+ /, "")
+            printf "Exceeds %s MiB: %s (%s bytes, blob %s)\n", limit, $0, size, oid
+            failed = 1
+        }
+        END { exit failed + 0 }
+    ' "$scratch/sizes" >&2
+fi
+
 if git diff --quiet "$fork" HEAD --; then
     echo "No committed changes since the branches diverged." >&2
     exit 1
