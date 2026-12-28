@@ -48,5 +48,10 @@ size in bytes and its object ID. Use `git log --oneline --find-object=ID` with t
 to locate the commits. Files exactly at the limit pass. Git LFS pointers are checked
 at their pointer size. This does not measure the total push size.
 
-The checker reads local Git history. It does not stage, commit or push files.
+## Offline operation
+
+The checker disables Git transports and optional index refreshes for its own process.
+If a partial clone lacks a required object, it stops so you can fetch it separately.
+Use a trusted checkout. Local Git filters and hooks can still run.
+The checker does not stage, commit or push files.
 See the [contribution guide](CONTRIBUTING.md) for the complete workflow.

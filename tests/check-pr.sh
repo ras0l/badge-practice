@@ -54,6 +54,27 @@ grep -q sample "$tmp/out"
 if grep -q other "$tmp/out"; then exit 1; fi
 if grep -q uncommitted "$tmp/err"; then exit 1; fi
 
+# Reading a changed timestamp must not rewrite the index.
+touch -t 202001010000 sample
+cp .git/index "$tmp/index-before"
+sh "$check" main >"$tmp/out"
+cmp "$tmp/index-before" .git/index
+
+# Make a partial clone with one blob available only from a local test remote.
+git config uploadpack.allowFilter true
+git clone -q --template= --no-local --filter=blob:none --no-checkout . "$tmp/partial"
+(
+    cd "$tmp/partial"
+    git rev-list --objects HEAD --missing=print >"$tmp/before"
+    grep -q '^?' "$tmp/before"
+    if sh "$check" origin/main >"$tmp/out" 2>&1; then
+        echo "Check succeeded despite missing local file content" >&2
+        exit 1
+    fi
+    git rev-list --objects HEAD --missing=print >"$tmp/after"
+    cmp "$tmp/before" "$tmp/after"
+)
+
 # A cached default wins over origin/main. An explicit base wins over both.
 git update-ref refs/remotes/origin/master main
 git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
