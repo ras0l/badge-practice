@@ -33,6 +33,8 @@ when the base is already available locally.
 | Commit list and file summary | Replace BASE with the displayed branch in `git diff BASE...HEAD`. |
 | No committed changes | Check the branch and run `git status` to find uncommitted work. |
 | Base unavailable | Fetch the remote or pass an existing local branch. |
+| Ambiguous name | Use a full ref such as `refs/heads/main` or `refs/tags/main`. |
+| Multiple merge bases | Inspect `git merge-base --all BASE HEAD`. Choose a specific commit if you want to review changes from that point. |
 | Whitespace error | Fix the reported line and commit the correction. |
 
 ## Find large files before pushing
