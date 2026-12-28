@@ -3,7 +3,9 @@ set -eu
 check=$(cd "$(dirname "$0")/.." && pwd)/scripts/check-pr.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cd "$tmp"
+mkdir "$tmp/repo"
+cd "$tmp/repo"
+export LC_ALL=C
 git init -q -b main
 git config user.name Test
 git config user.email test@example.invalid
@@ -12,11 +14,11 @@ git commit -qm initial --allow-empty
 git switch -qc topic
 
 expect_failure() {
-    if sh "$check" "$1" >out 2>&1; then
+    if sh "$check" "$1" >"$tmp/out" 2>&1; then
         echo "Unexpected success for $1" >&2
         exit 1
     fi
-    grep -Fq "$2" out || { cat out; exit 1; }
+    grep -Fq "$2" "$tmp/out" || { cat "$tmp/out"; exit 1; }
 }
 
 expect_failure missing "Base unavailable"
@@ -30,10 +32,18 @@ git add other
 git commit -qm upstream
 git update-ref refs/remotes/origin/main HEAD
 git switch -q topic
-sh "$check" >out 2>err
-grep -q sample out
-if grep -q other out; then exit 1; fi
-grep -q uncommitted err
+sh "$check" >"$tmp/out" 2>"$tmp/err"
+grep -q sample "$tmp/out"
+if grep -q other "$tmp/out"; then exit 1; fi
+if grep -q uncommitted "$tmp/err"; then exit 1; fi
+echo pending >untracked
+sh "$check" main >"$tmp/out" 2>"$tmp/err"
+grep -q uncommitted "$tmp/err"
+rm untracked
+echo pending >>sample
+sh "$check" main >"$tmp/out" 2>"$tmp/err"
+grep -q uncommitted "$tmp/err"
+git restore sample
 printf 'bad  \n' >>sample
 git commit -qam whitespace
 expect_failure main "trailing whitespace"
