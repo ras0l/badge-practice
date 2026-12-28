@@ -36,6 +36,9 @@ sh "$check" --help >"$tmp/out"
 grep -q 'Usage:' "$tmp/out"
 expect_failure "Usage:" main extra
 expect_failure "Usage:" --unknown
+expect_failure "Expected a positive" --max-mib
+expect_failure "Expected a positive" --max-mib 0
+expect_failure "Expected a positive" --max-mib 1.5
 printf 'example\n' >sample
 git add sample
 git commit -qm example
@@ -83,6 +86,23 @@ echo pending >>sample
 sh "$check" main >"$tmp/out" 2>"$tmp/err"
 grep -q uncommitted "$tmp/err"
 git restore sample
+# A blob exactly at the cap passes. One byte over fails even after removal.
+dd if=/dev/zero of="file with spaces" bs=1024 count=1024 2>/dev/null
+git add "file with spaces"
+git commit -qm boundary
+sh "$check" --max-mib 1 main >"$tmp/out"
+printf x >>"file with spaces"
+git commit -qam oversize
+git rm -q "file with spaces"
+git commit -qm removed
+expect_failure "Exceeds 1 MiB: file with spaces (1048577 bytes" --max-mib 1 main
+grep -Eq 'blob [0-9a-f]+\)$' "$tmp/out"
+sh "$check" main >"$tmp/out"
+git branch after-removal
+echo next >>sample
+git commit -qam next
+sh "$check" --max-mib 1 after-removal >"$tmp/out"
+
 printf 'bad  \n' >>sample
 git commit -qam whitespace
 expect_failure "trailing whitespace" main
