@@ -1,6 +1,10 @@
 #!/bin/sh
 # Run from the repository root with sh scripts/check-pr.sh [--max-mib N] [base]
 set -eu
+# Apply to every Git subprocess, including status and ordinary diffs.
+# Blocking Git transports also covers versions without GIT_NO_LAZY_FETCH.
+export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
+
 usage() {
     echo "Usage: sh scripts/check-pr.sh [--max-mib N] [base]"
     echo "Defaults to the local origin/HEAD target, then origin/main."
@@ -57,7 +61,6 @@ fi
 if [ -n "$limit" ]; then
     scratch=$(mktemp -d)
     trap 'rm -rf "$scratch"' EXIT
-    export GIT_NO_LAZY_FETCH=1
     git rev-list --objects "$base..HEAD" >"$scratch/objects"
     git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
         <"$scratch/objects" >"$scratch/sizes"
@@ -78,7 +81,7 @@ if [ -n "$limit" ]; then
     ' "$scratch/sizes" >&2
 fi
 
-if git diff --quiet "$fork" HEAD --; then
+if git diff --no-ext-diff --no-textconv --quiet "$fork" HEAD --; then
     echo "No committed changes since the branches diverged." >&2
     exit 1
 else
@@ -87,5 +90,8 @@ else
     if [ "$result" -ne 1 ]; then exit "$result"; fi
 fi
 git log --oneline "$base..HEAD" --
-git diff --stat "$fork" HEAD --
-git diff --check "$fork" HEAD --
+git diff --no-ext-diff --no-textconv --stat "$fork" HEAD -- || {
+    echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
+    exit 2
+}
+git diff --no-ext-diff --no-textconv --check "$fork" HEAD --
