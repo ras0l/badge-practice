@@ -1,12 +1,19 @@
 #!/bin/sh
 set -eu
+# Git hooks export paths that could redirect git init and commits to the caller.
+unset CDPATH
+repo_vars=$(git rev-parse --local-env-vars)
+# Git supplies one variable name per line. Split them into arguments to unset.
+unset $repo_vars
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null LC_ALL=C
+
 check=$(cd "$(dirname "$0")/.." && pwd)/scripts/check-pr.sh
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/repo"
 cd "$tmp/repo"
-export LC_ALL=C
-git init -q -b main
+git init -q --template= -b main
 git config user.name Test
 git config user.email test@example.invalid
 git config commit.gpgsign false
