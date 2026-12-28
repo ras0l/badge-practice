@@ -19,6 +19,7 @@ Stage only the intended files, replacing PATH with a real filename.
 ```sh
 git add -- PATH
 git diff --cached
+sh scripts/check-pr.sh --staged --max-mib 100
 git commit -m "Explain when the base branch is missing"
 ```
 

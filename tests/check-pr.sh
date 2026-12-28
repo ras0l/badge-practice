@@ -32,6 +32,30 @@ expect_failure() {
     grep -Fq "$message" "$tmp/out" || { cat "$tmp/out"; exit 1; }
 }
 
+# Staged checks must also work before the very first commit, with no remote.
+(
+    mkdir "$tmp/new"
+    cd "$tmp/new"
+    git init -q --template= -b main
+    expect_failure "No staged changes" --staged
+    expect_failure "Use --staged without" --staged main
+    expect_failure "Use --staged without" --merge --staged
+    printf 'bad  \n' >"first file"
+    git add "first file"
+    echo clean >"first file"
+    expect_failure "trailing whitespace" --staged
+    git add "first file"
+    printf 'bad  \n' >"first file"
+    cp .git/index "$tmp/pristine"
+    sh "$check" --staged >"$tmp/out"
+    grep -q 'first file' "$tmp/out"
+    git config diff.relative true
+    mkdir nested
+    (cd nested && sh "$check" --staged --max-mib 1) >"$tmp/out"
+    grep -q 'first file' "$tmp/out"
+    cmp "$tmp/pristine" .git/index
+)
+
 expect_failure "Base unavailable" missing
 expect_failure "No committed changes" main
 sh "$check" --help >"$tmp/out"
@@ -99,6 +123,7 @@ git config --unset core.warnAmbiguousRefs
     fi
     if git merge --no-edit conflicting >"$tmp/merge" 2>&1; then exit 1; fi
     expect_failure "Unresolved conflicts" main
+    expect_failure "Unresolved conflicts" --staged
     git merge --abort
 )
 
@@ -161,8 +186,14 @@ git add "file with spaces"
 git commit -qm boundary
 sh "$check" --max-mib 1 main >"$tmp/out"
 printf x >>"file with spaces"
-git commit -qam oversize
+git add "file with spaces"
+# A later working tree edit cannot hide a large file that is already staged.
+echo small >"file with spaces"
+expect_failure "Exceeds 1 MiB: ./file with spaces (1048577 bytes" --staged --max-mib 1
+git restore "file with spaces"
+git commit -qm oversize
 git rm -q "file with spaces"
+sh "$check" --max-mib 1 --staged >"$tmp/out"
 git commit -qm removed
 expect_failure "Exceeds 1 MiB: file with spaces (1048577 bytes" --max-mib 1 main
 grep -Eq 'blob [0-9a-f]+\)$' "$tmp/out"
