@@ -1,20 +1,32 @@
 # badge-practice
 
-Practice pull requests for GitHub achievements with a small offline Git checker by RASOL.
-Preview your branch from a terminal on Android, Linux or macOS before opening a pull request.
+**Catch mistakes before a pull request.** This offline Git checker by RASOL shows
+what you staged, what reviewers will see, and where a merge might conflict.
+Use it in Termux on Android, or on Linux or macOS with Git and a POSIX shell.
 
-## Try it without pushing anything
+## Try a one-minute Git lesson
 
-In a fresh directory with Git and a POSIX shell installed, run the following commands.
-On Android, use Termux and install Git with `pkg install git`.
+Why does Git still flag extra spaces after you remove them in the editor? Run the demo to see it
+happen, stage the correction, then compare two branches. On Android, install Git
+in Termux with `pkg install git` first.
 
 ```sh
 git clone https://github.com/ras0l/badge-practice.git
 cd badge-practice
-sh tests/check-pr.sh
+sh scripts/demo.sh
 ```
 
-The tests create a temporary Git repository and print **All checks passed.** on success.
+Only the initial download needs a connection. The demo creates its own temporary
+repository, uses a local example author and removes the practice data on exit.
+It skips the merge preview on older versions of Git. To run the test suite separately,
+use `sh tests/check-pr.sh`.
+
+| What do you want to check? | Command |
+| --- | --- |
+| The next commit | `sh scripts/check-pr.sh --staged` |
+| The current branch | `sh scripts/check-pr.sh` |
+| Conflicts with main | `sh scripts/check-pr.sh --merge origin/main` |
+| Files over 100 MiB | `sh scripts/check-pr.sh --max-mib 100` |
 
 ## Check before committing
 
