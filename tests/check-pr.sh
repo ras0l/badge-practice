@@ -43,10 +43,20 @@ sh "$check" >"$tmp/out" 2>"$tmp/err"
 grep -q sample "$tmp/out"
 if grep -q other "$tmp/out"; then exit 1; fi
 if grep -q uncommitted "$tmp/err"; then exit 1; fi
+# A failed status command must never count as a clean working tree.
+printf 'invalid index' >"$tmp/bad-index"
+(
+    export GIT_INDEX_FILE="$tmp/bad-index"
+    expect_failure main "Cannot inspect the working tree"
+)
+
+# Include new files even when the user's normal status display hides them.
+git config status.showUntrackedFiles no
 echo pending >untracked
 sh "$check" main >"$tmp/out" 2>"$tmp/err"
 grep -q uncommitted "$tmp/err"
 rm untracked
+git config --unset status.showUntrackedFiles
 echo pending >>sample
 sh "$check" main >"$tmp/out" 2>"$tmp/err"
 grep -q uncommitted "$tmp/err"
