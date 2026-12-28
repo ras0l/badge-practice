@@ -7,16 +7,19 @@ export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
 
 usage() {
     echo "Usage: sh scripts/check-pr.sh [--merge] [--max-mib N] [base]"
+    echo "       sh scripts/check-pr.sh --staged [--max-mib N]"
     echo "Defaults to the local origin/HEAD target, then origin/main."
     echo "Use --merge to preview conflicts without merging the branch."
-    echo "Use --max-mib 100 to flag large files in any new commit."
+    echo "Use --max-mib 100 to check file sizes in new commits or staged edits."
 }
 
 limit=
 preview=no
+staged=no
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --merge) preview=yes; shift ;;
+        --staged) staged=yes; shift ;;
         --max-mib)
             limit=${2-}
             case "$limit" in
@@ -30,6 +33,85 @@ while [ "$#" -gt 0 ]; do
         *) break ;;
     esac
 done
+
+if [ -n "$limit" ] || [ "$preview" = yes ]; then
+    scratch=$(mktemp -d)
+    scratch=$(CDPATH='' cd "$scratch" && pwd -P)
+    trap 'rm -rf "$scratch"' EXIT
+fi
+
+reject_conflicts() {
+    unmerged=$(git ls-files --unmerged -- ':/')
+    if [ -n "$unmerged" ]; then
+        echo "Unresolved conflicts in the index. Inspect git status before continuing." >&2
+        exit 1
+    fi
+}
+
+check_sizes() {
+    git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
+        <"$scratch/objects" >"$scratch/sizes"
+    awk -v limit="$limit" '
+        $1 !~ /^(commit|tree|tag|blob)$/ {
+            print "Incomplete object data. Check that the clone has full history."
+            failed = 2
+            exit
+        }
+        $1 == "blob" && $2 > limit * 1048576 {
+            size = $2
+            oid = $3
+            sub(/^blob [0-9]+ [0-9a-f]+ /, "")
+            printf "Exceeds %s MiB: %s (%s bytes, blob %s)\n", limit, $0, size, oid
+            failed = 1
+        }
+        END { exit failed + 0 }
+    ' "$scratch/sizes" >&2
+}
+
+require_changes() {
+    if git diff --no-relative --no-ext-diff --no-textconv --quiet "$@" --; then
+        echo "$empty_message" >&2
+        exit 1
+    else
+        result=$?
+        # A quiet diff returns 1 for changes. Other errors must stop the check.
+        if [ "$result" -ne 1 ]; then exit "$result"; fi
+    fi
+}
+
+report_diff() {
+    git diff --no-relative --no-ext-diff --no-textconv --stat "$@" -- || {
+        echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
+        exit 2
+    }
+    git diff --no-relative --no-ext-diff --no-textconv --check "$@" --
+}
+
+if [ "$staged" = yes ]; then
+    if [ "$preview" = yes ] || [ "$#" -ne 0 ]; then
+        echo "Use --staged without --merge or a base." >&2
+        exit 2
+    fi
+    reject_conflicts
+    empty_message="No staged changes. Use git add to select files first."
+    set -- --cached --ita-invisible-in-index
+    require_changes "$@"
+    if [ -n "$limit" ]; then
+        # Raw records give the staged object ID even when the file has since
+        # changed on disk. Exclude deletions and submodule commit pointers.
+        git diff "$@" --raw --no-color --no-abbrev --no-renames --no-relative \
+            --no-ext-diff --no-textconv --diff-filter=AMT -- >"$scratch/raw"
+        awk '$2 != "160000" {
+            oid = $4
+            sub(/^[^\t]*\t/, "")
+            print oid " ./" $0
+        }' "$scratch/raw" >"$scratch/objects"
+        check_sizes
+    fi
+    echo "Staged changes only"
+    report_diff "$@"
+    exit 0
+fi
 
 case $# in
     0)
@@ -74,51 +156,19 @@ status=$(git status --porcelain --untracked-files=normal) || {
     exit 2
 }
 if [ -n "$status" ]; then
-    unmerged=$(git ls-files --unmerged -- ':/')
-    if [ -n "$unmerged" ]; then
-        echo "Unresolved conflicts in the index. Inspect git status before continuing." >&2
-        exit 1
-    fi
+    reject_conflicts
     echo "Note: uncommitted files are excluded from the pull request." >&2
-fi
-
-if [ -n "$limit" ] || [ "$preview" = yes ]; then
-    scratch=$(mktemp -d)
-    scratch=$(CDPATH='' cd "$scratch" && pwd -P)
-    trap 'rm -rf "$scratch"' EXIT
 fi
 
 # Inspect the range before the final diff. A later deletion can hide a large
 # blob from the diff while leaving it in the commits that would be pushed.
 if [ -n "$limit" ]; then
     git rev-list --objects "$base..$head" >"$scratch/objects"
-    git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
-        <"$scratch/objects" >"$scratch/sizes"
-    awk -v limit="$limit" '
-        $1 !~ /^(commit|tree|tag|blob)$/ {
-            print "Incomplete object data. Check that the clone has full history."
-            failed = 2
-            exit
-        }
-        $1 == "blob" && $2 > limit * 1048576 {
-            size = $2
-            oid = $3
-            sub(/^blob [0-9]+ [0-9a-f]+ /, "")
-            printf "Exceeds %s MiB: %s (%s bytes, blob %s)\n", limit, $0, size, oid
-            failed = 1
-        }
-        END { exit failed + 0 }
-    ' "$scratch/sizes" >&2
+    check_sizes
 fi
 
-if git diff --no-ext-diff --no-textconv --quiet "$fork" "$head" --; then
-    echo "No committed changes since the branches diverged." >&2
-    exit 1
-else
-    result=$?
-    # A quiet diff returns 1 for changes. Other errors must stop the check.
-    if [ "$result" -ne 1 ]; then exit "$result"; fi
-fi
+empty_message="No committed changes since the branches diverged."
+require_changes "$fork" "$head"
 
 if [ "$preview" = yes ]; then
     # merge-tree can create objects. Redirect those writes to a temporary
@@ -142,8 +192,4 @@ if [ "$preview" = yes ]; then
 fi
 
 git log --oneline "$base..$head" --
-git diff --no-ext-diff --no-textconv --stat "$fork" "$head" -- || {
-    echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
-    exit 2
-}
-git diff --no-ext-diff --no-textconv --check "$fork" "$head" --
+report_diff "$fork" "$head"
