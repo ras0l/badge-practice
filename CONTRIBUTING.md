@@ -25,13 +25,13 @@ git commit -m "Explain when the base branch is missing"
 ## Check what reviewers will see
 
 ```sh
-sh scripts/check-pr.sh
+sh scripts/check-pr.sh origin/main
 git diff origin/main...HEAD
 sh tests/check-pr.sh
 ```
 
 The first command shows committed changes since the common ancestor and checks whitespace.
-It works offline with the last fetched base. Pass `main` explicitly to compare with a local branch.
+This example targets `origin/main` explicitly. Omit the argument to use the cached remote default, or pass `main` to compare with a local branch.
 A warning about uncommitted files means those edits will stay on your device.
 The tests use a temporary repository and remove it on exit.
 
