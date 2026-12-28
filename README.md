@@ -16,6 +16,15 @@ sh tests/check-pr.sh
 
 The tests create a temporary Git repository and print **All checks passed.** on success.
 
+## Check before committing
+
+After `git add`, run `sh scripts/check-pr.sh --staged --max-mib 100`.
+This checks what is actually staged, including file sizes and whitespace,
+even before the first commit. Later edits in your working directory stay out of
+the check. Omit `--max-mib 100` to skip the size scan.
+
+Use this mode on its own. A base branch and `--merge` apply to committed changes only.
+
 ## Check a branch
 
 From the root of this clone, create a topic branch and commit your change.
