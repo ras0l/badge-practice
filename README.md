@@ -37,6 +37,18 @@ when the base is already available locally.
 | Multiple merge bases | Inspect `git merge-base --all BASE HEAD`. Choose a specific commit if you want to review changes from that point. |
 | Whitespace error | Fix the reported line and commit the correction. |
 
+## Preview merge conflicts
+
+Run `sh scripts/check-pr.sh --merge origin/main` with a Git version that supports
+`git merge-tree --write-tree`. The preview merges the two committed tips in a
+temporary object directory. It leaves your checked-out files, index and branches
+in place. A nonzero exit and a conflict warning mean the merge needs attention.
+You can combine this with `--max-mib 100` before the base argument.
+
+The preview uses local Git merge rules, including any configured merge drivers.
+It cannot predict changes pushed since your last fetch or a server's review rules.
+The ordinary check also flags unresolved conflicts already in your index.
+
 ## Find large files before pushing
 
 Run `sh scripts/check-pr.sh --max-mib 100` in a full clone to check the

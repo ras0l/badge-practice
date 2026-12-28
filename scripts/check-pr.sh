@@ -1,26 +1,35 @@
 #!/bin/sh
-# Run from the repository root with sh scripts/check-pr.sh [--max-mib N] [base]
+# Run from the repository root with sh scripts/check-pr.sh [--merge] [--max-mib N] [base]
 set -eu
 # Apply to every Git subprocess, including status and ordinary diffs.
 # Blocking Git transports also covers versions without GIT_NO_LAZY_FETCH.
 export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
 
 usage() {
-    echo "Usage: sh scripts/check-pr.sh [--max-mib N] [base]"
+    echo "Usage: sh scripts/check-pr.sh [--merge] [--max-mib N] [base]"
     echo "Defaults to the local origin/HEAD target, then origin/main."
+    echo "Use --merge to preview conflicts without merging the branch."
     echo "Use --max-mib 100 to flag large files in any new commit."
 }
 
 limit=
-if [ "${1-}" = --max-mib ]; then
-    limit=${2-}
-    case "$limit" in
-        ''|0*|*[!0-9]*|??????????*)
-            echo "Expected a positive whole number of MiB (1 to 999999999)." >&2
-            exit 2 ;;
+preview=no
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --merge) preview=yes; shift ;;
+        --max-mib)
+            limit=${2-}
+            case "$limit" in
+                ''|0*|*[!0-9]*|??????????*)
+                    echo "Expected a positive whole number of MiB (1 to 999999999)." >&2
+                    exit 2 ;;
+            esac
+            shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        ''|-*) usage >&2; exit 2 ;;
+        *) break ;;
     esac
-    shift 2
-fi
+done
 
 case $# in
     0)
@@ -28,13 +37,7 @@ case $# in
         base_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) ||
             base_ref=refs/remotes/origin/main
         ;;
-    1)
-        case "$1" in
-            -h|--help) usage; exit 0 ;;
-            ''|-*) usage >&2; exit 2 ;;
-            *) base_ref=$1 ;;
-        esac
-        ;;
+    1) base_ref=$1 ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -71,14 +74,23 @@ status=$(git status --porcelain --untracked-files=normal) || {
     exit 2
 }
 if [ -n "$status" ]; then
+    unmerged=$(git ls-files --unmerged -- ':/')
+    if [ -n "$unmerged" ]; then
+        echo "Unresolved conflicts in the index. Inspect git status before continuing." >&2
+        exit 1
+    fi
     echo "Note: uncommitted files are excluded from the pull request." >&2
+fi
+
+if [ -n "$limit" ] || [ "$preview" = yes ]; then
+    scratch=$(mktemp -d)
+    scratch=$(CDPATH='' cd "$scratch" && pwd -P)
+    trap 'rm -rf "$scratch"' EXIT
 fi
 
 # Inspect the range before the final diff. A later deletion can hide a large
 # blob from the diff while leaving it in the commits that would be pushed.
 if [ -n "$limit" ]; then
-    scratch=$(mktemp -d)
-    trap 'rm -rf "$scratch"' EXIT
     git rev-list --objects "$base..$head" >"$scratch/objects"
     git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
         <"$scratch/objects" >"$scratch/sizes"
@@ -107,6 +119,28 @@ else
     # A quiet diff returns 1 for changes. Other errors must stop the check.
     if [ "$result" -ne 1 ]; then exit "$result"; fi
 fi
+
+if [ "$preview" = yes ]; then
+    # merge-tree can create objects. Redirect those writes to a temporary
+    # store and borrow the real objects through Git's alternates mechanism.
+    mkdir -p "$scratch/objects-db/info"
+    git rev-parse --path-format=absolute --git-path objects >"$scratch/objects-db/info/alternates"
+    if GIT_OBJECT_DIRECTORY="$scratch/objects-db" git merge-tree --write-tree \
+        --name-only --no-messages "$base" "$head" >"$scratch/merge"; then
+        echo "Merge preview: no conflicts between the two commits."
+    else
+        result=$?
+        if [ "$result" -ne 1 ]; then
+            echo "Merge preview failed. Check Git support for merge-tree --write-tree." >&2
+            exit 2
+        fi
+        echo "Merge preview found conflicts." >&2
+        # The first line is the temporary result tree. Some conflicts have no paths.
+        sed '1d' "$scratch/merge" >&2
+        exit 1
+    fi
+fi
+
 git log --oneline "$base..$head" --
 git diff --no-ext-diff --no-textconv --stat "$fork" "$head" -- || {
     echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
