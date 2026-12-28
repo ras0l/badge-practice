@@ -46,6 +46,9 @@ expect_failure() {
     expect_failure "trailing whitespace" --staged
     git add "first file"
     printf 'bad  \n' >"first file"
+    sh "$check" --summary --staged >"$tmp/out"
+    grep -q '1 file changed' "$tmp/out"
+    if grep -Eq 'first file|Ahead' "$tmp/out"; then exit 1; fi
     cp .git/index "$tmp/pristine"
     sh "$check" --staged >"$tmp/out"
     grep -q 'first file' "$tmp/out"
@@ -79,6 +82,14 @@ grep -Fxq "Base: origin/main" "$tmp/out"
 grep -q sample "$tmp/out"
 if grep -q other "$tmp/out"; then exit 1; fi
 if grep -q uncommitted "$tmp/err"; then exit 1; fi
+
+# In summary mode, distinguish commits on each side without listing details.
+sh "$check" --summary main >"$tmp/out"
+grep -Fxq 'Ahead 1, behind 1' "$tmp/out"
+grep -q '1 file changed' "$tmp/out"
+if grep -Eq 'sample|example|upstream|other' "$tmp/out"; then exit 1; fi
+sh "$check" --max-mib 1 --summary HEAD~1 >"$tmp/out"
+grep -Fxq 'Ahead 1, behind 0' "$tmp/out"
 
 # A tag sharing a branch name can silently reverse the result.
 git tag main HEAD
@@ -206,6 +217,7 @@ sh "$check" --max-mib 1 after-removal >"$tmp/out"
 printf 'bad  \n' >>sample
 git commit -qam whitespace
 expect_failure "trailing whitespace" main
+expect_failure "trailing whitespace" --summary main
 # Even a demo launched by a hook must leave the caller's checkout alone.
 git show-ref >"$tmp/demo-refs"
 cp .git/index "$tmp/demo-index"
