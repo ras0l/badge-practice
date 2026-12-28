@@ -206,4 +206,14 @@ sh "$check" --max-mib 1 after-removal >"$tmp/out"
 printf 'bad  \n' >>sample
 git commit -qam whitespace
 expect_failure "trailing whitespace" main
+# Even a demo launched by a hook must leave the caller's checkout alone.
+git show-ref >"$tmp/demo-refs"
+cp .git/index "$tmp/demo-index"
+GIT_DIR="$PWD/.git" GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$PWD/.git/index" \
+    sh "$(dirname "$check")/demo.sh" >"$tmp/demo-output"
+grep -q "Practice complete" "$tmp/demo-output"
+git show-ref >"$tmp/after-demo"
+cmp "$tmp/demo-refs" "$tmp/after-demo"
+cmp "$tmp/demo-index" .git/index
+test -z "$(git status --porcelain)"
 echo "All checks passed."
