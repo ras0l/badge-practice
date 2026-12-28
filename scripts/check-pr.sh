@@ -39,15 +39,33 @@ case $# in
 esac
 
 base_name=${base_ref#refs/remotes/}
-base=$(git rev-parse --verify --quiet --end-of-options "${base_ref}^{commit}") || {
+# Quiet mode hides the warning when a branch and a tag share a name.
+# Accept only a bare object ID, without matching localized warning text.
+base=$(git -c core.warnAmbiguousRefs=true rev-parse --verify --end-of-options \
+    "${base_ref}^{commit}" 2>&1) || {
     echo "Base unavailable ($base_name). Fetch the branch or pass a local ref." >&2
     exit 2
 }
+case "$base" in
+    *[!0-9a-f]*)
+        printf '%s\n' "$base" >&2
+        echo "Use an explicit base such as refs/heads/main or a full commit ID." >&2
+        exit 2 ;;
+esac
+head=$(git rev-parse --verify --quiet 'HEAD^{commit}') || {
+    echo "No commit at HEAD. Create a commit before checking a branch." >&2
+    exit 2
+}
 printf 'Base: %s\n' "$base_name"
-fork=$(git merge-base "$base" HEAD) || {
+fork=$(git merge-base --all "$base" "$head") || {
     echo "No shared history. Check the base and clone depth." >&2
     exit 2
 }
+case "$fork" in
+    *[!0-9a-f]*)
+        echo "Multiple merge bases. Pass the intended common ancestor as the base." >&2
+        exit 2 ;;
+esac
 status=$(git status --porcelain --untracked-files=normal) || {
     echo "Cannot inspect the working tree. Check git status before continuing." >&2
     exit 2
@@ -61,7 +79,7 @@ fi
 if [ -n "$limit" ]; then
     scratch=$(mktemp -d)
     trap 'rm -rf "$scratch"' EXIT
-    git rev-list --objects "$base..HEAD" >"$scratch/objects"
+    git rev-list --objects "$base..$head" >"$scratch/objects"
     git cat-file --batch-check='%(objecttype) %(objectsize) %(objectname) %(rest)' \
         <"$scratch/objects" >"$scratch/sizes"
     awk -v limit="$limit" '
@@ -81,7 +99,7 @@ if [ -n "$limit" ]; then
     ' "$scratch/sizes" >&2
 fi
 
-if git diff --no-ext-diff --no-textconv --quiet "$fork" HEAD --; then
+if git diff --no-ext-diff --no-textconv --quiet "$fork" "$head" --; then
     echo "No committed changes since the branches diverged." >&2
     exit 1
 else
@@ -89,9 +107,9 @@ else
     # A quiet diff returns 1 for changes. Other errors must stop the check.
     if [ "$result" -ne 1 ]; then exit "$result"; fi
 fi
-git log --oneline "$base..HEAD" --
-git diff --no-ext-diff --no-textconv --stat "$fork" HEAD -- || {
+git log --oneline "$base..$head" --
+git diff --no-ext-diff --no-textconv --stat "$fork" "$head" -- || {
     echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
     exit 2
 }
-git diff --no-ext-diff --no-textconv --check "$fork" HEAD --
+git diff --no-ext-diff --no-textconv --check "$fork" "$head" --
