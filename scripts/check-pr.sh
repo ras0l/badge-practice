@@ -1,24 +1,27 @@
 #!/bin/sh
-# Run from the repository root with sh scripts/check-pr.sh [--merge] [--max-mib N] [base]
+# Run from the repository root with sh scripts/check-pr.sh [--summary] [--merge] [--max-mib N] [base]
 set -eu
 # Apply to every Git subprocess, including status and ordinary diffs.
 # Blocking Git transports also covers versions without GIT_NO_LAZY_FETCH.
 export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_OPTIONAL_LOCKS=0
 
 usage() {
-    echo "Usage: sh scripts/check-pr.sh [--merge] [--max-mib N] [base]"
-    echo "       sh scripts/check-pr.sh --staged [--max-mib N]"
+    echo "Usage: sh scripts/check-pr.sh [--summary] [--merge] [--max-mib N] [base]"
+    echo "       sh scripts/check-pr.sh --staged [--summary] [--max-mib N]"
     echo "Defaults to the local origin/HEAD target, then origin/main."
+    echo "Use --summary to show totals instead of listing commits and files."
     echo "Use --merge to preview conflicts without merging the branch."
     echo "Use --max-mib 100 to check file sizes in new commits or staged edits."
 }
 
 limit=
 preview=no
+summary=no
 staged=no
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --merge) preview=yes; shift ;;
+        --summary) summary=yes; shift ;;
         --staged) staged=yes; shift ;;
         --max-mib)
             limit=${2-}
@@ -80,7 +83,9 @@ require_changes() {
 }
 
 report_diff() {
-    git diff --no-relative --no-ext-diff --no-textconv --stat "$@" -- || {
+    stat_option=--stat
+    if [ "$summary" = yes ]; then stat_option=--shortstat; fi
+    git diff --no-relative --no-ext-diff --no-textconv "$stat_option" "$@" -- || {
         echo "Cannot read the local diff. In a partial clone, check for missing objects." >&2
         exit 2
     }
@@ -191,5 +196,11 @@ if [ "$preview" = yes ]; then
     fi
 fi
 
-git log --oneline "$base..$head" --
+if [ "$summary" = yes ]; then
+    # Left and right are the commits unique to HEAD and the base respectively.
+    counts=$(git rev-list --left-right --count "$head...$base")
+    printf 'Ahead %s, behind %s\n' "${counts%%[[:space:]]*}" "${counts##*[[:space:]]}"
+else
+    git log --oneline "$base..$head" --
+fi
 report_diff "$fork" "$head"
