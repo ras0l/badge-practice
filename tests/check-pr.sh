@@ -54,6 +54,25 @@ grep -q sample "$tmp/out"
 if grep -q other "$tmp/out"; then exit 1; fi
 if grep -q uncommitted "$tmp/err"; then exit 1; fi
 
+# A tag sharing a branch name can silently reverse the result.
+git tag main HEAD
+git config core.warnAmbiguousRefs false
+expect_failure "Use an explicit base" main
+sh "$check" refs/heads/main >"$tmp/out"
+grep -q sample "$tmp/out"
+expect_failure "No committed changes" refs/tags/main
+git tag -d main >/dev/null
+git config --unset core.warnAmbiguousRefs
+
+# Two independent merges of the same tips have two best common ancestors.
+(
+    left=$(git commit-tree 'HEAD^{tree}' -p HEAD -p main -m left)
+    right=$(git commit-tree 'main^{tree}' -p main -p HEAD -m right)
+    git switch -q --detach "$left"
+    expect_failure "Multiple merge bases" "$right"
+    git switch -q topic
+)
+
 # Reading a changed timestamp must not rewrite the index.
 touch -t 202001010000 sample
 cp .git/index "$tmp/index-before"
