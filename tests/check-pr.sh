@@ -11,6 +11,8 @@ check=$(cd "$(dirname "$0")/.." && pwd)/scripts/check-pr.sh
 tmp=$(mktemp -d)
 tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
+# Keep temporary scan and merge files inside this absolute path after cd.
+export TMPDIR="$tmp"
 mkdir "$tmp/repo"
 cd "$tmp/repo"
 git init -q --template= -b main
@@ -71,6 +73,33 @@ git config --unset core.warnAmbiguousRefs
     git switch -q --detach "$left"
     expect_failure "Multiple merge bases" "$right"
     git switch -q topic
+)
+
+# Check both a mergeable pair of branches and an add/add conflict.
+(
+    git switch -q -c conflicting main
+    echo upstream >sample
+    git add sample
+    git commit -qm conflicting
+    git switch -q topic
+    if git merge-tree -h 2>&1 | grep -q -- '--write-tree'; then
+        cp .git/index "$tmp/initial-index"
+        git show-ref >"$tmp/initial-refs"
+        git count-objects -v >"$tmp/initial-count"
+        sh "$check" --merge --max-mib 1 main >"$tmp/out"
+        grep -q "no conflicts" "$tmp/out"
+        expect_failure "Merge preview found conflicts" --merge conflicting
+        grep -Fxq sample "$tmp/out"
+        git count-objects -v >"$tmp/final-count"
+        git show-ref >"$tmp/final-refs"
+        cmp "$tmp/initial-index" .git/index
+        cmp "$tmp/initial-refs" "$tmp/final-refs"
+        cmp "$tmp/initial-count" "$tmp/final-count"
+        test -z "$(git status --porcelain)"
+    fi
+    if git merge --no-edit conflicting >"$tmp/merge" 2>&1; then exit 1; fi
+    expect_failure "Unresolved conflicts" main
+    git merge --abort
 )
 
 # Reading a changed timestamp must not rewrite the index.
